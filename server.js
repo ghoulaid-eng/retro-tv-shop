@@ -2,6 +2,8 @@
 
 const crypto = require('node:crypto');
 const path = require('node:path');
+const fs = require('node:fs/promises');
+const seo = require('./seo');
 const express = require('express');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
@@ -1533,11 +1535,49 @@ app.post('/api/commerce/checkout-sessions', writeLimiter, async (req, res, next)
 
 const staticFiles = new Set([
     'index.html', 'admin.html', 'script.js', 'admin.js', 'products.js',
-    'products.json', 'styles.css'
+    'products.json', 'styles.css', 'seo.js'
 ]);
-app.get('/', (req, res) => res.sendFile('index.html', { root: staticRoot }));
-app.get('/product/:handle', (req, res) => res.sendFile('index.html', { root: staticRoot }));
-app.get('/policies/:policy', (req, res) => res.sendFile('index.html', { root: staticRoot }));
+// Read-only SEO endpoints use the same active catalog as the public API.
+async function seoCatalog(handle) {
+    if (!prisma) {
+        const products = JSON.parse(await fs.readFile(path.join(staticRoot, 'products.json'), 'utf8'));
+        return products.filter(p => p.active !== false && (!handle || p.handle === handle || p.id === handle));
+    }
+    const products = await prisma.product.findMany({
+        where: { active: true, ...(handle ? { OR: [{ handle }, { id: handle }] } : {}) },
+        include: {
+            variants: { where: { active: true }, include: { inventory: true }, orderBy: { createdAt: 'asc' } },
+            media: { orderBy: { position: 'asc' } }
+        }
+    });
+    return products.map(publicProduct);
+}
+async function sendSeoPage(res, page, status = 200) {
+    const template = await fs.readFile(path.join(staticRoot, 'index.html'), 'utf8');
+    res.set('Cache-Control', 'no-cache');
+    if (page.noindex) res.set('X-Robots-Tag', 'noindex, follow');
+    res.status(status).type('html').send(seo.renderHtml(template, page));
+}
+app.get('/robots.txt', (req, res) => res.type('text/plain').send(seo.robots));
+app.get('/sitemap.xml', async (req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.type('application/xml').send(seo.sitemap(await seoCatalog()));
+});
+app.get(['/', '/index.html'], async (req, res) => {
+    const channel = typeof req.query.channel === 'string' ? req.query.channel : '';
+    const privateView = 'checkout' in req.query || 'session_id' in req.query || 'billing' in req.query;
+    await sendSeoPage(res, seo.basePage(channel, privateView));
+});
+app.get('/product/:handle', async (req, res) => {
+    const handle = req.params.handle.toLowerCase();
+    const products = await seoCatalog(handle);
+    const product = products.find(p => p.handle === handle) || products[0];
+    await sendSeoPage(res, seo.productPage(product), product ? 200 : 404);
+});
+app.get('/policies/:policy', async (req, res) => {
+    const page = seo.policyPage(req.params.policy.toLowerCase());
+    await sendSeoPage(res, page, page.noindex ? 404 : 200);
+});
 app.use('/assets/products', express.static(path.join(staticRoot, 'assets', 'products'), {
     fallthrough: false,
     immutable: true,
