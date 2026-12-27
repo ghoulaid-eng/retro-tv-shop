@@ -16,6 +16,14 @@ function skuFor(productId, variant, index) {
 }
 
 async function main() {
+    // Deployments must not replace an existing hosted catalog with the bundled import.
+    // An empty production database can still be initialized on first deployment.
+    if (process.env.NODE_ENV === 'production'
+        && process.env.ALLOW_CATALOG_RESEED !== 'true'
+        && await prisma.product.count() > 0) {
+        console.log('Existing production catalog preserved; skipping seed.');
+        return;
+    }
     const source = await fs.readFile(path.join(__dirname, '..', 'products.json'), 'utf8');
     const products = JSON.parse(source);
     const defaultInventory = Math.max(0, Number.parseInt(process.env.SEED_INVENTORY_DEFAULT || '25', 10));
