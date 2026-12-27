@@ -754,6 +754,7 @@ function activateChannel(channelName, shouldPlaySound = false) {
             url.pathname = '/';
             url.searchParams.set('channel', activeChannel);
             window.history.pushState(null, '', url);
+            setChannelMetadata(activeChannel);
         }
     }
 }
@@ -961,14 +962,12 @@ function productPath(product) {
 }
 
 function setProductDocumentMetadata(product) {
-    document.title = `${product.name} — Sip of Ghoulaid`;
-    let description = document.querySelector('meta[name="description"]');
-    if (!description) {
-        description = document.createElement('meta');
-        description.name = 'description';
-        document.head.appendChild(description);
-    }
-    description.content = product.description.slice(0, 160);
+    window.ShopSEO?.apply(window.ShopSEO.productPage(product));
+}
+function setChannelMetadata(channel) {
+    const query = new URLSearchParams(window.location.search);
+    const privateView = ['checkout', 'session_id', 'billing'].some(key => query.has(key));
+    window.ShopSEO?.apply(window.ShopSEO.basePage(channel, privateView));
 }
 
 function renderProductDetail(product) {
@@ -1194,7 +1193,7 @@ function renderPolicy(policyKey) {
             link.removeAttribute('aria-current');
         }
     });
-    document.title = `${policy.title} — Sip of Ghoulaid`;
+    window.ShopSEO?.apply(window.ShopSEO.policyPage(policyKey));
 }
 
 function openPolicy(policyKey, pushHistory = true) {
@@ -1223,8 +1222,8 @@ function syncProductRoute() {
 
     const match = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
     if (!match) {
-        document.title = 'Sip of Ghoulaid Shop';
         const requested = new URLSearchParams(window.location.search).get('channel');
+        setChannelMetadata(requested || 'home');
         activateChannel(document.getElementById(requested) ? requested : 'home');
         return;
     }
@@ -1239,6 +1238,7 @@ function syncProductRoute() {
         openProductDetail(product, false);
         return;
     }
+    window.ShopSEO?.apply(window.ShopSEO.missingPage());
     productDetailContent.replaceChildren();
     const missing = document.createElement('div');
     missing.className = 'empty-products-message';
@@ -1966,7 +1966,6 @@ function renderPaymentMethods(paymentMethods) {
 
 function applySettings(settings) {
     currentSettings = settings;
-    document.title = settings.shopName;
 
     const homeHeadline = document.getElementById('homeHeadline');
     if (homeHeadline) {
@@ -2504,7 +2503,7 @@ productDetailBack?.addEventListener('click', () => {
     url.searchParams.set('channel', 'shop');
     window.history.replaceState(null, '', url);
     activateChannel('shop');
-    document.title = 'Sip of Ghoulaid Shop';
+    setChannelMetadata('shop');
     playClickSound();
 });
 
